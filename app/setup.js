@@ -8,6 +8,7 @@ const names = {
   ollama: "Ollama",
   studio: "MonstarX Studio",
   minicpm: "Local live",
+  custom: "Custom endpoint",
 };
 const descriptions = {
   chatgpt:
@@ -25,6 +26,8 @@ const descriptions = {
     "Choose a local vision model. Turn off Ollama cloud features. Whisper runs on this computer for voice commands.",
   studio:
     "Load a vision model in MonstarX Studio, then refresh. Whisper handles spoken commands locally. No API key needed.",
+  custom:
+    "Any OpenAI-compatible server (LiteLLM, vLLM, llama.cpp, LM Studio). Choose a model that reads images and calls tools. Prompts and screen images go to that server on demand. Voice uses local Whisper.",
   minicpm:
     "While listening, MiniCPM receives your mic and a screen image every second, even in silence. It writes temporary files on this computer. Replies are read-only. Type built-in commands to act.",
 };
@@ -41,7 +44,8 @@ const tested = new Set();
 const selected = () => $("provider").value;
 const modelId = () =>
   $("model").hidden ? $("modelList").value : $("model").value.trim();
-const usesWhisper = () => ["studio", "ollama", "vercel"].includes(selected());
+const usesWhisper = () =>
+  ["studio", "ollama", "vercel", "custom"].includes(selected());
 const languageEntry = () =>
   prefs.languages.find(({ id }) => id === $("language").value);
 const speechBlocked = () => usesWhisper() && languageEntry()?.whisper === false;
@@ -49,7 +53,7 @@ const canSpeak = () =>
   !speechBlocked() &&
   (choices.some((m) => m.id === modelId() && m.audio) ||
     selected() === "api" ||
-    (["ollama", "vercel"].includes(selected()) && localSpeech));
+    (["ollama", "vercel", "custom"].includes(selected()) && localSpeech));
 
 function loadLanguages() {
   $("language").replaceChildren(
@@ -118,7 +122,8 @@ function buttons() {
     (!choices.length &&
       ["chatgpt", "openrouter", "vercel", "studio", "minicpm"].includes(
         selected(),
-      ));
+      )) ||
+    (selected() === "custom" && !$("base").value.trim());
   $("secondary").disabled = checking;
 }
 function tabs(name) {
@@ -167,7 +172,8 @@ function refreshVoice() {
   $("voiceNote").textContent =
     selected() === "minicpm"
       ? "Starts streaming mic audio and screen images to the local MiniCPM server when Opensky opens."
-      : localProviders.includes(selected()) || selected() === "vercel"
+      : localProviders.includes(selected()) ||
+          ["vercel", "custom"].includes(selected())
         ? "Starts the microphone on launch. Whisper transcribes speech locally. Your selected vision model gets text and screen images as needed."
         : live
           ? "Opening Opensky will stream your mic and primary screen to " +
@@ -221,7 +227,10 @@ async function loadProvider(login = false, detect = false, refresh = false) {
   warning();
   $("api").hidden = !cred;
   $("plan").hidden = id !== "chatgpt";
-  $("localPanel").hidden = !localProviders.includes(id) && id !== "vercel";
+  $("localPanel").hidden =
+    !localProviders.includes(id) && !["vercel", "custom"].includes(id);
+  $("customPanel").hidden = id !== "custom";
+  if (id === "custom" && !refresh) $("base").value = prefs.customBase || "";
   localSpeech = false;
   $("notice").textContent = descriptions[id];
   $("fallback").hidden = true;
@@ -236,13 +245,15 @@ async function loadProvider(login = false, detect = false, refresh = false) {
       ? "Using " + cred.env
       : cred.saved
         ? "Saved in your key store"
-        : id === "vercel"
-          ? "Paste your AI Gateway key"
-          : id === "gemini"
-            ? "Paste your Google AI Studio key"
-            : id === "openrouter" || id === "routerlive"
-              ? "sk-or-…"
-              : "sk-…";
+        : id === "custom"
+          ? "Optional · Bearer key for this server"
+          : id === "vercel"
+            ? "Paste your AI Gateway key"
+            : id === "gemini"
+              ? "Paste your Google AI Studio key"
+              : id === "openrouter" || id === "routerlive"
+                ? "sk-or-…"
+                : "sk-…";
     $("remove").hidden = !cred.saved || !!cred.env;
   }
   if (prefs.liveModels[id]) {
@@ -279,6 +290,32 @@ async function loadProvider(login = false, detect = false, refresh = false) {
       result.models.length ? result.models : [{ id: prefs.models.vercel }],
       true,
     );
+    return;
+  }
+  if (id === "custom") {
+    $("localState").textContent = "Checking local Whisper…";
+    populate([], true);
+    if (!$("base").value.trim()) {
+      warning("Enter the base URL of your server, ending in /v1.");
+      return;
+    }
+    $("modelList").replaceChildren(new Option("Loading models…", ""));
+    let result = { models: [], speech: false };
+    try {
+      result = await sky.invoke(
+        "customModels",
+        $("base").value.trim(),
+        $("key").value.trim(),
+      );
+    } catch (e) {
+      warning(message(e));
+    }
+    if (ticket !== generation) return;
+    localSpeech = result.speech;
+    $("localState").textContent = localSpeech
+      ? "Whisper ready"
+      : "Text only · Start Whisper to use voice";
+    populate(result.models, true);
     return;
   }
   if (localProviders.includes(id)) {
@@ -353,6 +390,7 @@ $("login").onclick = () => loadProvider(true);
 $("getKey").onclick = () =>
   sky.invoke("getKey", selected()).catch((e) => warning(message(e)));
 $("provider").onchange = () => loadProvider();
+$("base").onchange = () => loadProvider(false, false, true);
 $("remove").onclick = () => {
   remove = true;
   $("key").value = "";
@@ -517,7 +555,13 @@ async function save(listen) {
   if (checking || $("save").disabled) return;
   const id = selected();
   const cred = prefs.credentials[id];
-  if (cred && !cred.env && !cred.saved && !$("key").value.trim()) {
+  if (
+    cred &&
+    id !== "custom" &&
+    !cred.env &&
+    !cred.saved &&
+    !$("key").value.trim()
+  ) {
     tabs("Connection");
     warning(
       "Enter your " + names[id] + " API key or choose another connection.",
@@ -547,6 +591,7 @@ async function save(listen) {
       language: $("language").value,
       speed: $("speed").value,
       key: cred ? $("key").value.trim() : "",
+      base: id === "custom" ? $("base").value.trim() : undefined,
       remove,
       preferences: $("preferences").value,
       slow: $("slow").checked,

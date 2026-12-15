@@ -37,6 +37,7 @@ const { Vercel, gatewayModels } = require("./vercel");
 const { ready, discover } = require("./local-services");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, catalog } = require("./openrouter");
+const { Custom, customModels } = require("./custom");
 const {
   availableKey,
   modelSettings,
@@ -172,6 +173,7 @@ function settings() {
     slow: !!config.slow,
     pointerMode: pointerMode(config.pointerMode),
     speed: config.speed || "",
+    customBase: config.customBase || "",
     shortcut,
     autoListen: !!config.autoListen,
     onboarded: !!config.onboarded,
@@ -183,6 +185,20 @@ function settings() {
 ipcMain.handle("gatewayModels", async () => {
   const [models, speech] = await Promise.all([
     gatewayModels().catch(() => []),
+    ready("whisper").then(
+      () => true,
+      () => false,
+    ),
+  ]);
+  return { models, speech };
+});
+ipcMain.handle("customModels", async (_, base, key) => {
+  const [models, speech] = await Promise.all([
+    customModels(
+      base,
+      (typeof key === "string" && key.trim()) ||
+        readKey("custom", config, safeStorage),
+    ),
     ready("whisper").then(
       () => true,
       () => false,
@@ -599,6 +615,7 @@ function connect() {
     minicpm: MiniCPM,
     openrouter: OpenRouter,
     vercel: Vercel,
+    custom: Custom,
   }[mode];
   let settled;
   function prepare() {
@@ -610,6 +627,7 @@ function connect() {
   return (live = new Client(key, {
     prepare,
     provider: mode,
+    base: config.customBase,
     model: modelSettings(config)[mode],
     speed: config.speed,
     selected: (model) => ui("model", model),
@@ -701,7 +719,7 @@ ipcMain.on("audio", (_, bytes) => {
 ipcMain.handle("voice", async (_, automatic = false) => {
   const requested = epoch;
   if (
-    ["studio", "ollama", "vercel"].includes(provider()) &&
+    ["studio", "ollama", "vercel", "custom"].includes(provider()) &&
     !whisperLanguage(config.language)
   )
     throw Error(

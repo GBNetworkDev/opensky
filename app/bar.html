@@ -84,6 +84,7 @@
             <option value="api">OpenAI API · Realtime</option>
             <option value="openrouter">OpenRouter API</option>
             <option value="vercel">Vercel AI Gateway</option>
+            <option value="custom">OpenAI-compatible · Custom endpoint</option>
             <optgroup label="On this computer">
               <option value="studio">MonstarX Studio</option>
               <option value="ollama">Ollama</option>
@@ -96,6 +97,16 @@
               <button id="rescan" type="button">Refresh</button>
             </div>
             <button type="button" id="localGuide">Local setup guide ↗</button>
+          </div>
+          <div id="customPanel" hidden>
+            <label for="base">Base URL</label>
+            <input
+              id="base"
+              type="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://your-gateway/v1"
+            />
           </div>
           <div id="plan" class="row">
             <span id="account" role="status"></span

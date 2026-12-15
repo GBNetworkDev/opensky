@@ -1,11 +1,13 @@
 const { languageCode } = require("./languages");
 const { localModel, studioId } = require("./local-services");
+const { customBase } = require("./custom");
 const names = {
   api: "OpenAI",
   vercel: "Vercel AI Gateway",
   openrouter: "OpenRouter",
   routerlive: "OpenRouter",
   gemini: "Google Gemini",
+  custom: "custom endpoint",
 };
 const slots = {
   api: "secret",
@@ -13,6 +15,7 @@ const slots = {
   openrouter: "routerSecret",
   routerlive: "routerSecret",
   gemini: "geminiSecret",
+  custom: "customSecret",
 };
 const variables = {
   api: "OPENAI_API_KEY",
@@ -20,6 +23,7 @@ const variables = {
   openrouter: "OPENROUTER_API_KEY",
   routerlive: "OPENROUTER_API_KEY",
   gemini: "GEMINI_API_KEY",
+  custom: "OPENSKY_CUSTOM_API_KEY",
 };
 const liveModels = {
   gemini: ["gemini-4-live", "gemini-3.8-live"],
@@ -35,6 +39,7 @@ const defaults = {
   studio: "",
   minicpm: "MiniCPM-o 4.5",
   chatgpt: "",
+  custom: "",
 };
 
 // Keep an explicit choice, including a subscription or local model, across launches.
@@ -85,6 +90,8 @@ function saveConfig(config, prefs, storage, env = process.env) {
     throw Error("Use a locally installed model.");
   if (liveModels[id] && !liveModels[id].includes(model))
     throw Error("Select a supported Gemini Live model.");
+  if (id === "custom" && !customBase(prefs.base ?? config.customBase))
+    throw Error("Enter a valid base URL, for example https://host/v1.");
   const next = {
     ...config,
     provider: id,
@@ -101,6 +108,8 @@ function saveConfig(config, prefs, storage, env = process.env) {
     onboarded: true,
     autoListen: !!prefs.autoListen,
   };
+  if (id === "custom")
+    next.customBase = customBase(prefs.base ?? config.customBase);
   if (slots[id]) {
     const slot = slots[id];
     if (remove) delete next[slot];
@@ -128,7 +137,7 @@ function saveConfig(config, prefs, storage, env = process.env) {
         );
       next[slot] = storage.encryptString(key).toString("base64");
     }
-    if (!env[variables[id]] && !next[slot] && !remove)
+    if (id !== "custom" && !env[variables[id]] && !next[slot] && !remove)
       throw Error("Enter your " + names[id] + " API key.");
     if (remove && !key) next.autoListen = false;
   }

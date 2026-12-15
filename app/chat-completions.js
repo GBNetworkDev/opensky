@@ -25,7 +25,8 @@ class ChatCompletions {
   }
   async ask(text, audio) {
     this.turn?.abort();
-    const { label, endpoint } = this.constructor;
+    const { label } = this.constructor;
+    const endpoint = this.endpoint || this.constructor.endpoint;
     const turn = new AbortController();
     this.turn = turn;
     try {
@@ -73,7 +74,7 @@ class ChatCompletions {
           redirect: "error",
           signal: AbortSignal.any([turn.signal, AbortSignal.timeout(90000)]),
           headers: {
-            Authorization: "Bearer " + this.key,
+            ...(this.key ? { Authorization: "Bearer " + this.key } : {}),
             "Content-Type": "application/json",
             ...this.constructor.headers,
           },
